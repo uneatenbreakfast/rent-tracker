@@ -161,19 +161,16 @@
         const loadPreloadedCsv = async () => {
           setIsLoading(true);
           try {
-            // Attempt to fetch the 'edited.csv' directly from environment
             throw new Error('No preload');
             if (response.ok) {
               const text = await response.text();
               setCsvRawText(text);
               parseCSV(text);
             } else {
-              // Direct server/filesystem error fallback
               setCsvRawText("");
               setTransactions([]);
             }
           } catch (err) {
-            // Under file:// protocol, fetch will trigger CORS. Notify and fallback gracefully
             console.warn("Direct local file fetch blocked by browser CORS safety rules. Loading preloaded demo dataset.", err);
             setShowCorsBadge(true);
             setCsvRawText("");
@@ -189,21 +186,28 @@
         if (!dateStr) return null;
         const cleanStr = dateStr.trim();
         
-        if (cleanStr.includes('-')) {
-          const parts = cleanStr.split('-');
-          if (parts.length === 3) {
-            return new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
-          }
-        }
-        
-        if (cleanStr.includes('/')) {
-          const parts = cleanStr.split('/');
-          if (parts.length === 3) {
-            const day = parseInt(parts[0]);
-            const month = parseInt(parts[1]) - 1;
-            let year = parseInt(parts[2]);
-            if (year < 100) year += 2000;
-            return new Date(year, month, day);
+        // Dynamic separator validation checking for YYYY orientation vs DD orientation
+        const separators = ['-', '/'];
+        for (const sep of separators) {
+          if (cleanStr.includes(sep)) {
+            const parts = cleanStr.split(sep);
+            if (parts.length === 3) {
+              let year, month, day;
+              if (parts[0].length === 4) {
+                // Formatted as YYYY/MM/DD or YYYY-MM-DD
+                year = parseInt(parts[0]);
+                month = parseInt(parts[1]) - 1;
+                day = parseInt(parts[2]);
+              } else {
+                // Formatted as DD/MM/YYYY or MM/DD/YYYY
+                day = parseInt(parts[0]);
+                month = parseInt(parts[1]) - 1;
+                year = parseInt(parts[2]);
+                if (year < 100) year += 2000;
+              }
+              const d = new Date(year, month, day);
+              if (!isNaN(d.getTime())) return d;
+            }
           }
         }
         
@@ -245,7 +249,16 @@
             return result;
           };
 
-          const headers = splitCsvLine(lines[0]).map(h => h.replace(/["']/g, '').trim());
+          // Dynamically hunt down the true header index row to skip statement summary labels
+          let headerIdx = 0;
+          for (let i = 0; i < lines.length; i++) {
+            if (/date,unique/i.test(lines[i]) || (/date/i.test(lines[i]) && /amount/i.test(lines[i]))) {
+              headerIdx = i;
+              break;
+            }
+          }
+
+          const headers = splitCsvLine(lines[headerIdx]).map(h => h.replace(/["']/g, '').trim());
           
           const dateIdx = headers.findIndex(h => /date/i.test(h));
           const payeeIdx = headers.findIndex(h => /payee|description|particulars/i.test(h));
@@ -253,7 +266,7 @@
           const memoIdx = headers.findIndex(h => /memo/i.test(h));
           const idIdx = headers.findIndex(h => /unique|id/i.test(h));
 
-          for (let i = 1; i < lines.length; i++) {
+          for (let i = headerIdx + 1; i < lines.length; i++) {
             if (!lines[i].trim()) continue;
             const columns = splitCsvLine(lines[i]);
             if (columns.length < 3) continue;
@@ -711,9 +724,6 @@
 
           {/* Main Dashboard Stats */}
           <main className="flex-grow max-w-7xl w-full mx-auto px-4 md:px-6 py-8 flex flex-col gap-8">
-            
-            {/* CORS Security Restriction Advice Alert */}
-            
 
             {errorMsg && (
               <div className="p-4 bg-rose-500/10 border border-rose-500/35 rounded-xl text-rose-300 text-sm flex items-center gap-3">
@@ -725,7 +735,6 @@
               </div>
             )}
 
-            {}
             <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               
               <div className={`p-5 rounded-2xl border flex items-center gap-4 shadow-sm relative overflow-hidden ${
@@ -820,7 +829,6 @@
 
             </section>
 
-            {}
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
               
               {/* Settings Sidebar Panel (4 Columns) */}
@@ -1052,7 +1060,6 @@
                   </div>
                 </div>
 
-                {}
                 {/* Interactive Calendar Body */}
                 <div className="p-5">
                   {calendarViewType === 'continuous' ? (
@@ -1350,7 +1357,6 @@
 
             </section>
 
-            {}
             {/* Breakdown: Left = Deductions Ledger (Rent Weeks) | Right = Bank Statement Deposits */}
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               
@@ -1484,7 +1490,7 @@
 
               </div>
 
-              {/* Statement Extraction: Manoj's Deposits (5 Columns) */}
+              /* Statement Extraction: Manoj's Deposits (5 Columns) */
               <div className={`lg:col-span-5 p-6 rounded-2xl border shadow-sm flex flex-col h-full ${
                 isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'
               }`}>
@@ -1610,7 +1616,6 @@
 
           </main>
 
-          {}
           {/* Manual / Cash Payment Modal Overlay */}
           {showAddTxModal && (
             <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -1678,14 +1683,14 @@
                   <button
                     onClick={() => setShowAddTxModal(false)}
                     className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
-                      isDarkMode ? 'bg-slate-850 hover:bg-slate-800 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      isDarkMode ? 'bg-slate-855 hover:bg-slate-800 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                     }`}
                   >
                     Cancel
                   </button>
                   <button
                     onClick={handleAddManualTransaction}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-semibold transition animate-pulse"
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-semibold transition"
                   >
                     Save Receipt
                   </button>
